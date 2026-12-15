@@ -1,6 +1,6 @@
 # UniVTAC `insert_hole` 视触觉操作：全链路复现、七课题消融与机理归因
 
-> **任务**：基于 UniVTAC 平台的强触觉精密装配任务（`insert_hole`）全链路复现与探索  
+> **汇报人**：贺铖 ｜ **任务**：基于 UniVTAC 平台的强触觉精密装配任务（`insert_hole`）全链路复现与探索  
 > **实验规模**：全部 **7 个探索选题**全覆盖 + 额外增量实验，累计 **202 集**闭环仿真评测  
 > **完整图文版实验报告**：[点击阅读 `docs/FULL_EXPERIMENT_REPORT.md`](./docs/FULL_EXPERIMENT_REPORT.md) ｜ **大文件与权重下载**：[Google Drive 共享文件夹](https://drive.google.com/drive/folders/1SPoYH4chHnb0Kt9PSvIBQJGayHYMN0Pq?usp=sharing)
 
