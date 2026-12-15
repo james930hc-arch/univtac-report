@@ -77,4 +77,4 @@
 
 ---
 
-*注：大体积权重（`ckpt.tgz` 675 MB）、`pyuipc` sm_89 编译快照及 13 GB 原始 hdf5 数据统一存放在 Google Drive (`MyDrive/univtac/`)，不在 Git 仓库中重复存放。*
+*注：大体积权重（`ckpt.tgz` 675 MB）、`pyuipc` sm_89 编译快照及 13 GB 原始 hdf5 数据统一存放在 [Google Drive 共享文件夹](https://drive.google.com/drive/folders/1SPoYH4chHnb0Kt9PSvIBQJGayHYMN0Pq?usp=sharing)，可供直接下载复现。*
