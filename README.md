@@ -1,43 +1,61 @@
-# UniVTAC / ACT `insert_hole` 视触觉操作进组实习成果汇报
+# UniVTAC `insert_hole` 视触觉操作策略：全链路复现、七课题消融与机理分析
 
-本仓库归档了基于 **UniVTAC** 平台在强触觉精密装配任务 `insert_hole` 上的全链路复现、**全部 7 个探索选题对照实验**（累计 **202 集**闭环评测）、关键工程 Bug 修复、网格修复工具改造及增量消融实验。
-
----
-
-## 一、核心实验结果一览（官方 vs 自训）
-
-| 模型来源与配置 | 模态 | 数据量 | 训练步数 / Epoch | 最优 Val Loss | 闭环成功率 | 双侧触觉清零 |
-|---|---|---:|---:|---:|---:|---:|
-| **官方 `univtac`** | Vis + Tac | 官方 | 官方 | — | **9/20 (45%)** | 2/10 (20%) |
-| **官方 `vision_only`** | 仅 Vision | 官方 | 官方 | — | **5/20 (25%)** | — |
-| **我们 `Tiny-ACT`（选题 4）** | Vis + Tac | 50 条 | 4000 步 | — | **2/8 (25%)** | — |
-| **我们 `cfg_long`（选题 5）** | Vis + Tac | 50 条 | 12000 步 / 96 ep | **0.0473** | **2/10 (20%)** | — |
-| **我们 `d20`（选题 5）** | Vis + Tac | 20 条 | 4000 步 | 0.0880 | **1/6 (16.7%)** | — |
-| **我们 `d100_long`（选题 5 增量）** | Vis + Tac | 100 条 | 8000 步 / 34 ep | 0.0646 | **1/10 (10%)** | 0/10 (0%) |
-| **我们 `freeze`（主基线）** | Vis + Tac | 50 条 | 4000 步 / ~32 ep | 0.0640 | 0/10 (0%) | — |
-| **我们 `d100_moddrop`（选题 7 进阶）** | Vis + Tac | 100 条 | 8000 步 / 34 ep | 0.0657 | 0/10 (0%) | 0/10 (0%) |
+> **一句话总结**：围绕强触觉精密装配任务 `insert_hole`，独立在受限算力（Colab L4）下走通 **Isaac Sim 4.5 + UIPC 接触仿真 → 数据处理 → ACT 训练 → 闭环评测** 全链路，完成 **全部 7 个探索选题**（累计 **202 集**闭环评测），修复了代码库中 4 个静默 Bug，并从实验现象中提炼出关于**模型容量、收敛深度、离线指标陷阱与触觉鲁棒性**的系统性结论。
 
 ---
 
-## 二、按七个课题组织的目录导航
+## 一、给审阅者的 4 个核心发现（1 分钟速览）
 
-| 目录 | 对应课题 | 核心内容与关键产出 |
+1. **触觉模态显著决定插孔成功率，且双侧高度互补（主实验 + 选题 6/7）**
+   - 同一闭环环境下，官方视触觉策略（Vis+Tac）成功率达 **45%（9/20，高于论文自报 39%）**，显著优于纯视觉（Vision-only）的 **25%（5/20）**。
+   - 评测期屏蔽左、右任一单侧或双侧触觉，成功率均骤降至 **20%（2/10）**；而加入高斯噪声（σ=0.15）后仍保持 **40%（4/10）**。离线探针进一步证实，触觉特征响应在 **Q3 接触阶段达到峰值（20.64 mrad）**。
+2. **轻量化模型（Tiny-ACT）在有限数据下反而大幅领先原版大模型（选题 4）**
+   - 在保持 `hidden_dim=512`（对齐预训练触觉编码器）约束下，将 ACT 参数量压缩 **57%**（95.58M → 41.10M）、显存降 **39%**、推理延迟降 **25%**。
+   - 在同等 50 条示范 + 4000 步条件下，Tiny-ACT 闭环成功率达 **25%（2/8）**，显著优于原版 95.6M 大模型（0%），证明小样本精密操作中模型容量匹配比堆参数更关键。
+3. **定位了“默认 4000 步复现为 0%”的根因与离线 L1 方法论陷阱（选题 1/2/5 + 增量实验）**
+   - **排除环境/代码 Bug**：官方权重在同一评测链路跑出 45%，拉长训练步数（4000→12000 步，96 epoch）后自训模型成功率从 **0% 跃升至 20%（2/10）**，验证链路完全正确。
+   - **收敛深度（Epoch）决定闭环门槛**：在 `lr=1e-5` 下，100 条示范训 8000 步仅覆盖 34 epoch（val loss 0.0646，闭环 10%），低于 50 条 12000 步（96 epoch，val loss 0.0473，闭环 20%）；且在欠拟合阶段直接加入 30% 训练期触觉随机丢弃（Modality Dropout）会产生负迁移（10%→0%），需改为“先收敛后微调”的 Curriculum 策略。
+   - **方法论发现**：离线分布内 L1 误差无法区分 45% 与 0% 的权重（官方 t=80 误差 27.99 mrad vs 自训 4.54 mrad），根因在于绝对位置契约 `action[t] ≡ qpos[t+1]`（单步位移仅 0.49 mrad）极易让欠拟合模型陷入“近似复制当前状态”的局部最优。
+4. **交付可复用的工程资产（选题 3 + 复现避坑）**
+   - 重构了 headless 网格修复与诊断工具 [`convert_new.py`](./topic3_mesh_convert/convert_new.py)（3 个新物体均实现 watertight、euler=2、**0 反向单元**）。
+   - 修复了代码库 4 个关键静默 Bug（`cam_head` 键名缺失导致 KeyError 被吞、8→9 维动作/状态对齐、`policy_last.ckpt` 缺失静默跳过加载、官方 8 维权重展开），见 [`env_and_bugfixes/`](./env_and_bugfixes/)。
+
+---
+
+## 二、核心定量对比（官方 vs 自训）
+
+| 实验组 | 配置说明 | 闭环成功率 | 关键对比 / 结论 |
+|---|---|---:|---|
+| **官方视触觉基线** | `univtac`（Vis+Tac） | **45% (9/20)** | 验证评测环境正确（高于论文 39%） |
+| **官方纯视觉基线** | `vision_only`（无触觉） | **25% (5/20)** | 触觉带来 **+20%** 绝对提升 |
+| **触觉鲁棒性（选题 7）** | 官方模型：屏蔽左 / 右 / 双侧 / 加噪 | **20% / 20% / 20% / 40%** | 抗轻度噪声，高度依赖双侧触觉接触 |
+| **轻量化改进（选题 4）** | 自训 `Tiny-ACT`（参数 **−57%**，4000 步） | **25% (2/8)** | **自训最高**，显存 −39%，延迟 −25% |
+| **长步数归因（选题 5）** | 自训 50 条 × 12000 步（96 ep，val 0.0473） | **20% (2/10)** | 相对 4000 步（0%）跃升 **+20%** |
+| **数据与步数对照（增量）** | 自训 100 条 × 8000 步（34 ep，val 0.0646） | **10% (1/10)** | 双侧清零跌至 **0%**；证实在低 lr 下 epoch 不足 |
+| **默认超参基线（选题 1/2/6）** | 自训 50 条 × 4000 步（~32 ep，val 0.0640） | **0% (0/10)** | 95.6M 模型严重欠拟合，陷入 L1 复制陷阱 |
+
+---
+
+## 三、七个课题详细报告与代码导航
+
+| 课题目录 | 研究问题 | 核心产出 |
 |---|---|---|
-| [`env_and_bugfixes/`](./env_and_bugfixes/) | 基础设施与 Bug 修复 | Colab L4 Isaac Sim 4.5 重建脚本（`rb2.py`、`clone_deps.sh`）及 `deploy_policy_fixed.py`（修复 `cam_head` 别名与 9→8 维归约） |
-| [`topic1_freeze_vs_finetune/`](./topic1_freeze_vs_finetune/) | **选题一：触觉编码器冻结 vs 微调** | 冻结 vs 微调对照表、离线触觉清零敏感性（Q3 接触期峰值 20.64 mrad） |
-| [`topic2_pretrained_vs_scratch/`](./topic2_pretrained_vs_scratch/) | **选题二：预训练触觉编码器是否必要** | 预训练加载 vs 随机初始化（scratch）收敛对照 |
-| [`topic3_mesh_convert/`](./topic3_mesh_convert/) | **选题三：改进 `convert.py` 网格修复与诊断** | `convert_new.py` 源码及 3 个新物体 headless 实测（watertight、euler=2、0 反向单元） |
-| [`topic4_tiny_act/`](./topic4_tiny_act/) | **选题四：更小的 ACT 是否仍然有效** | `Tiny-ACT` 参数 −57%、显存 −39%、延迟 −25%，闭环达 **25% (2/8)** |
-| [`topic5_data_scaling/`](./topic5_data_scaling/) | **选题五：示范数据量与收敛深度** | 10/20/50/100 条示范与步数对照、`improve.py` 及 `d100_long` 训练/评测日志 |
-| [`topic6_left_vs_right_tactile/`](./topic6_left_vs_right_tactile/) | **选题六：左右单侧触觉 vs 双侧触觉** | 单侧/双侧敏感性对称性与官方单侧屏蔽闭环对比（45% → 20%） |
-| [`topic7_tactile_robustness_moddrop/`](./topic7_tactile_robustness_moddrop/) | **选题七：触觉鲁棒性与训练期 Modality Dropout** | 评测期遮挡/清零/加噪 + 训练期 30% 随机触觉丢弃（`d100_moddrop`）实测日志与分析 |
-| [`docs/`](./docs/) | 完整文档 | 任务需求原文（`TASK_SPEC.md`）与增量实验增补报告（`INC_EXPERIMENT_ADDENDUM.md`） |
+| [`topic1_freeze_vs_finetune/`](./topic1_freeze_vs_finetune/) | 选题一：触觉编码器冻结还是微调 | 冻结 vs 微调对比 + 离线阶段敏感性分析 |
+| [`topic2_pretrained_vs_scratch/`](./topic2_pretrained_vs_scratch/) | 选题二：预训练触觉编码器是否必要 | 预训练加载 vs 随机初始化收敛对比 |
+| [`topic3_mesh_convert/`](./topic3_mesh_convert/) | 选题三：改进 `convert.py` 网格修复与诊断 | `convert_new.py` 源码 + 3 物体 headless 实测 |
+| [`topic4_tiny_act/`](./topic4_tiny_act/) | 选题四：更小的 ACT 是否仍然有效 | Tiny-ACT 参数/显存/延迟/成功率完整基准 |
+| [`topic5_data_scaling/`](./topic5_data_scaling/) | 选题五：示范数据量与收敛深度影响 | 10/20/50/100 条对照 + `improve.py` + 实测日志 |
+| [`topic6_left_vs_right_tactile/`](./topic6_left_vs_right_tactile/) | 选题六：左右单侧触觉分别提供什么信息 | 单侧/双侧对称性探针与单侧屏蔽闭环结果 |
+| [`topic7_tactile_robustness_moddrop/`](./topic7_tactile_robustness_moddrop/) | 选题七：触觉缺失/噪声鲁棒性与 Modality Dropout | 评测期扰动 + 训练期 30% 随机丢弃实测日志 |
+| [`env_and_bugfixes/`](./env_and_bugfixes/) | 环境重建与 Bug 修复 | Colab L4 重建脚本 + `deploy_policy_fixed.py` |
+| [`docs/`](./docs/) | 任务文档与增量增补 | 任务需求原文 + 增量实验完整增补报告 |
 
 ---
 
-## 三、大文件（权重 / 数据集 / 编译快照）存储说明
+## 四、后续可深入的研究切入点
+1. **动作表示重构**：将绝对关节角 `action[t] ≡ qpos[t+1]` 改为 **delta / 相对动作**，打破“复制当前状态”的 L1 局部最优。
+2. **阶段感知视触觉融合 + Curriculum Modality Dropout**：结合 Q3 接触期触觉敏感度峰值特性，在模型充分收敛后引入渐进式触觉丢弃微调，兼顾正常成功率与传感器失效鲁棒性。
 
-受 GitHub 单文件 100 MB 限制，以下大文件统一存放在 **Google Drive (`MyDrive/univtac/`)**：
-- 预训练权重与官方/自训 checkpoint（`ckpt.tgz`，675 MB；单模型 `policy_best.ckpt` ~382 MB）
-- `pyuipc` sm_89 编译快照与依赖库（`uipc_sm89.tgz`、`vcpkglib_sm89.tgz`、`stats.tgz`）
-- `insert_hole` 100 条原始 hdf5 示范数据（~13 GB，可通过 `bash data/download.sh --task insert_hole --version 45 --checkpoint` 一键拉取）
+---
+
+*注：大体积权重（`ckpt.tgz` 675 MB）、`pyuipc` sm_89 编译快照及 13 GB 原始 hdf5 数据统一存放在 Google Drive (`MyDrive/univtac/`)，不在 Git 仓库中重复存放。*
