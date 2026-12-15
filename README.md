@@ -26,11 +26,9 @@
 
 ## 二、仓库目录结构
 
-- `docs/` — 完整汇报与归档文档
-  - `docs/PHD_REPORT_GUIDE.md`：博导视角完整汇报指南（全量对照表 + 邮件模板 + 10 分钟 PPT 节奏 + 高频追问 Q&A）
-  - `docs/INC_EXPERIMENT_ADDENDUM.md`：增量实验增补报告（`d100_long` & `d100_moddrop`）
-  - `docs/TASK_SPEC.md`：进组实习任务需求原文
-  - `docs/PROJECT_MEMORY.md`：环境配置、回归 Bug 清单与项目长期记忆
+- `docs/` — 实验报告与任务文档
+  - `docs/INC_EXPERIMENT_ADDENDUM.md`：增量实验增补报告（`d100_long` & `d100_moddrop` 40 集闭环评测与分析）
+  - `docs/TASK_SPEC.md`：进组实习任务需求与七个探索选题说明
 - `code/` — 按任务整理的可复用代码
   - `code/env_setup/rb2.py` & `clone_deps.sh`：Colab L4 上 Isaac Sim 4.5 / IsaacLab / cuRobo 环境重建脚本
   - `code/bugfixes/deploy_policy_fixed.py`：修复 `cam_head` 别名与 9→8 维动作归约（`PATCH_CAM_ALIAS` / `PATCH_9to8`）
